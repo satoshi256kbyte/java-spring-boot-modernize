@@ -3,6 +3,7 @@ import { Validations } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ecsPatterns from 'aws-cdk-lib/aws-ecs-patterns';
+import { Platform } from 'aws-cdk-lib/aws-ecr-assets';
 import * as elasticache from 'aws-cdk-lib/aws-elasticache';
 import * as rds from 'aws-cdk-lib/aws-rds';
 import * as s3 from 'aws-cdk-lib/aws-s3';
@@ -54,7 +55,11 @@ export class AppStack extends cdk.Stack {
           },
           taskImageOptions: {
             // 実際のデプロイ時は ECR イメージを指定
-            image: ecs.ContainerImage.fromAsset('../app'),
+            // FargateはデフォルトでX86_64のため、arm64ホスト(Apple Silicon等)で
+            // ビルドしても"exec format error"にならないようamd64を明示的に指定する
+            image: ecs.ContainerImage.fromAsset('../app', {
+              platform: Platform.LINUX_AMD64,
+            }),
             containerPort: 8080,
             environment: {
               SPRING_PROFILES_ACTIVE: 'aws',
