@@ -1,9 +1,12 @@
-# Step1: Legacy Spring Boot アプリケーション（コンテナ化済み）
+# Step2: Spring Boot 4.1 + Java 25 へアップグレード済みアプリケーション
 
 ## 概要
 
-オンプレミス環境で稼働していた Spring Boot 業務アプリケーションを、
-コード改修ゼロで Docker コンテナ化した状態を表現するサンプルです。
+Step1（Spring Boot 2.7 + Java 11）を、AWS Transform custom による
+自動変換で Spring Boot 4.1.x + Java 25 LTS にアップグレードした状態です。
+機能・画面構成はStep1と同一で、フレームワーク・ランタイムの世代交代のみを
+行っています（Redis/S3等のAWSサービス外部化はStep3で対応）。
+変換手順の詳細は[`transform-guide/`](../transform-guide/)を参照してください。
 
 ## 構成図
 
@@ -12,8 +15,8 @@ flowchart TD
     Browser["ブラウザ / API クライアント"]
 
     subgraph Server["1台のサーバー（docker-compose）"]
-        App["app コンテナ\nSpring Boot 2.7.18 / Java 11\n:8080"]
-        DB[("db コンテナ\nMySQL 5.7\n:3306")]
+        App["app コンテナ\nSpring Boot 4.1.x / Java 25 LTS\n:8080"]
+        DB[("db コンテナ\nMySQL 8.0\n:3306")]
         Volume[("ローカルディスク Volume\n(社員の顔写真)")]
     end
 
@@ -26,16 +29,30 @@ flowchart TD
 
 | 項目 | 技術 |
 |------|------|
-| フレームワーク | Spring Boot 2.7.18 |
-| Java | 11 |
+| フレームワーク | Spring Boot 4.1.x |
+| Java | 25（LTS） |
 | テンプレート | Thymeleaf |
-| DB | MySQL 5.7 |
+| DB | MySQL 8.0 |
 | ORM | Spring Data JPA (Hibernate) |
-| DB マイグレーション | Flyway |
-| セキュリティ | Spring Security（WebSecurityConfigurerAdapter 方式） |
+| DB マイグレーション | Flyway（`spring-boot-starter-flyway`経由） |
+| セキュリティ | Spring Security（`SecurityFilterChain` Bean方式） |
 | バッチ | @Scheduled（勤続年数計算） |
 | Lint | Checkstyle |
 | テスト | JUnit 5, Mockito, Testcontainers, Selenium |
+
+## Step1からの主な変更点
+
+| 項目 | Step1 | Step2 |
+|------|-------|-------|
+| 名前空間 | `javax.persistence`/`javax.validation`/`javax.servlet` | `jakarta.*` |
+| セキュリティ設定 | `WebSecurityConfigurerAdapter` | `SecurityFilterChain` Bean + ラムダDSL |
+| セキュリティAPI | `authorizeRequests()`/`antMatchers()` | `authorizeHttpRequests()`/`requestMatchers()` |
+| Jackson | Jackson 2（`com.fasterxml.jackson`） | Jackson 3（`tools.jackson`） |
+| MySQL Connector | `mysql:mysql-connector-java` | `com.mysql:mysql-connector-j` |
+| Thymeleaf Security | `thymeleaf-extras-springsecurity5` | `thymeleaf-extras-springsecurity6` |
+
+自動変換の詳細な検証結果（自動処理できた点・手動修正が必要だった点）は
+[`transform-guide/conversion-notes.md`](../transform-guide/conversion-notes.md)にまとめています。
 
 ## ビルド設定ファイル
 
@@ -52,7 +69,7 @@ flowchart TD
 
 ```dockerfile
 # Stage 1: Build
-FROM maven:3.8-eclipse-temurin-11 AS build
+FROM maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /app
 COPY pom.xml .
 RUN mvn dependency:go-offline -B
@@ -61,7 +78,7 @@ COPY checkstyle.xml .
 RUN mvn package -DskipTests -B
 
 # Stage 2: Run
-FROM eclipse-temurin:11-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 EXPOSE 8080
@@ -70,8 +87,8 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
 
 | ステージ | ベースイメージ | 内容 |
 |------|------|------|
-| Stage 1（Build） | `maven:3.8-eclipse-temurin-11`（Maven + JDK同梱） | `pom.xml`を先にコピーして依存ライブラリだけ先にダウンロード(`dependency:go-offline`)、その後ソースコードをコピーしてビルド(`mvn package`)し、実行可能なJarファイルを作る |
-| Stage 2（Run） | `eclipse-temurin:11-jre`（JRE=実行環境のみ、JDKやMavenは含まない） | Stage 1で作られたJarファイルだけをコピーし、`java -jar`で起動する |
+| Stage 1（Build） | `maven:3.9-eclipse-temurin-25`（Maven + JDK同梱） | `pom.xml`を先にコピーして依存ライブラリだけ先にダウンロード(`dependency:go-offline`)、その後ソースコードをコピーしてビルド(`mvn package`)し、実行可能なJarファイルを作る |
+| Stage 2（Run） | `eclipse-temurin:25-jre`（JRE=実行環境のみ、JDKやMavenは含まない） | Stage 1で作られたJarファイルだけをコピーし、`java -jar`で起動する |
 
 2段階に分けている理由は、**最終的なコンテナイメージを軽量にするため**。ビルドに必要なMavenやJDKのフルセットは最終イメージには含めず、実行に最低限必要なJRE(Java実行環境)とJarファイルだけを含んだ小さいイメージにする、という一般的なDockerのベストプラクティス。
 
@@ -176,12 +193,12 @@ Gitでコード管理された「スキーマの設計図」として扱える�
 | created_at | DATETIME | 作成日時 |
 | updated_at | DATETIME | 更新日時 |
 
-## モダナイズの課題（このアプリの「レガシー」ポイント）
+## Step2の時点でまだ残っている課題（Step3で対応）
 
-- Spring Boot 2.7.x は 2023年11月にOSSサポート終了
-- Java 11 は LTS だが最新 LTS は 17/21
-- MySQL 5.7 は 2023年10月にサポート終了
-- `WebSecurityConfigurerAdapter` は Spring Security 5.7 で非推奨化
-- `javax.*` 名前空間（Jakarta EE 移行前）
-- セッションがインメモリ（スケールアウト不可）
-- 機密情報が設定ファイルにハードコード
+- セッションがインメモリのまま（複数インスタンスへのスケールアウト不可）
+- 顔写真ファイルがローカルディスク保存のまま（コンテナ再作成で消える）
+- DB接続情報が`application.yml`にハードコード
+- インフラがdocker-compose止まりで、AWSへのデプロイ手段がない
+
+これらはStep3（[`step3-aws/`](../step3-aws/)）でRedis・S3・Secrets Manager・
+ECS Fargateへの移行によって解消しています。
