@@ -32,6 +32,7 @@ export class DataStack extends cdk.Stack {
     // Security Group for Aurora
     const dbSg = new ec2.SecurityGroup(this, 'DbSg', {
       vpc,
+      securityGroupName: 'employee-management-sg-aurora',
       description: 'Security group for Aurora MySQL',
       allowAllOutbound: false,
     });
@@ -45,6 +46,10 @@ export class DataStack extends cdk.Stack {
 
     // Aurora MySQL Cluster
     this.dbCluster = new rds.DatabaseCluster(this, 'AuroraCluster', {
+      clusterIdentifier: 'employee-management-rds-employee-db',
+      credentials: rds.Credentials.fromGeneratedSecret('admin', {
+        secretName: 'employee-management-secretsmanager-db-credentials',
+      }),
       // Aurora MySQLのマイナーバージョンはAWS側で順次廃止されるため、
       // デプロイが「Cannot find version」で失敗する場合は
       // `aws rds describe-db-engine-versions --engine aurora-mysql`で
@@ -53,8 +58,10 @@ export class DataStack extends cdk.Stack {
         version: rds.AuroraMysqlEngineVersion.VER_3_12_0,
       }),
       writer: rds.ClusterInstance.provisioned('Writer', {
+        // ECS Fargate側をARM64(Graviton)に統一しているため、DB/キャッシュも
+        // Graviton系(T4G)で揃える
         instanceType: ec2.InstanceType.of(
-          ec2.InstanceClass.T3,
+          ec2.InstanceClass.T4G,
           ec2.InstanceSize.MEDIUM,
         ),
       }),
@@ -72,6 +79,7 @@ export class DataStack extends cdk.Stack {
     // Security Group for Redis
     const redisSg = new ec2.SecurityGroup(this, 'RedisSg', {
       vpc,
+      securityGroupName: 'employee-management-sg-redis',
       description: 'Security group for ElastiCache Redis',
       allowAllOutbound: false,
     });
@@ -88,6 +96,7 @@ export class DataStack extends cdk.Stack {
       this,
       'RedisSubnetGroup',
       {
+        cacheSubnetGroupName: 'employee-management-elasticache-subnet-group',
         description: 'Subnet group for Redis',
         subnetIds: vpc.selectSubnets({
           subnetType: ec2.SubnetType.PRIVATE_ISOLATED,
@@ -97,7 +106,8 @@ export class DataStack extends cdk.Stack {
 
     // ElastiCache Redis cluster
     this.redisCluster = new elasticache.CfnCacheCluster(this, 'RedisCluster', {
-      cacheNodeType: 'cache.t3.micro',
+      clusterName: 'employee-management-elasticache-session',
+      cacheNodeType: 'cache.t4g.micro',
       engine: 'redis',
       numCacheNodes: 1,
       vpcSecurityGroupIds: [redisSg.securityGroupId],

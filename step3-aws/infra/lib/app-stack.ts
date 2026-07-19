@@ -3,8 +3,8 @@ import { Validations } from 'aws-cdk-lib';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as ecs from 'aws-cdk-lib/aws-ecs';
 import * as ecsPatterns from 'aws-cdk-lib/aws-ecs-patterns';
-import { Platform } from 'aws-cdk-lib/aws-ecr-assets';
 import * as elasticache from 'aws-cdk-lib/aws-elasticache';
+import * as logs from 'aws-cdk-lib/aws-logs';
 import * as rds from 'aws-cdk-lib/aws-rds';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
@@ -25,7 +25,10 @@ export class AppStack extends cdk.Stack {
     const { vpc, dbSecret, redisCluster, dbCluster, bpaExclusion } = props;
 
     // S3 Bucket for file storage
+    // バケット名はグローバルに一意である必要があるため、命名規則に加えて
+    // アカウントID・リージョンを付与する
     const storageBucket = new s3.Bucket(this, 'StorageBucket', {
+      bucketName: `employee-management-s3-photos-${this.account}-${this.region}`,
       encryption: s3.BucketEncryption.S3_MANAGED,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       removalPolicy: cdk.RemovalPolicy.DESTROY,
@@ -35,7 +38,15 @@ export class AppStack extends cdk.Stack {
     // ECS Cluster
     const cluster = new ecs.Cluster(this, 'Cluster', {
       vpc,
+      clusterName: 'employee-management-ecs-cluster',
       containerInsightsV2: ecs.ContainerInsights.ENABLED,
+    });
+
+    // Fargate タスクのログ出力先
+    const webLogGroup = new logs.LogGroup(this, 'WebLogGroup', {
+      logGroupName: '/ecs/employee-management-ecs-web',
+      retention: logs.RetentionDays.ONE_MONTH,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
     // Fargate Service with ALB
@@ -45,21 +56,27 @@ export class AppStack extends cdk.Stack {
         'FargateService',
         {
           cluster,
+          serviceName: 'employee-management-ecs-web',
+          loadBalancerName: 'employee-management-alb-web',
           cpu: 512,
           memoryLimitMiB: 1024,
           desiredCount: 2,
           minHealthyPercent: 100,
           circuitBreaker: { rollback: true },
+          // このプロジェクトはARM64(Graviton)で統一する。ecs.ContainerImage.fromAssetは
+          // `cdk deploy`実行マシン上でネイティブビルドされるため、buildx(BuildKit)無しでも
+          // Apple Silicon等のarm64ホストでそのままビルド・デプロイできる
+          runtimePlatform: {
+            cpuArchitecture: ecs.CpuArchitecture.ARM64,
+            operatingSystemFamily: ecs.OperatingSystemFamily.LINUX,
+          },
           taskSubnets: {
             subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS,
           },
           taskImageOptions: {
+            family: 'employee-management-ecs-task-def-web',
             // 実際のデプロイ時は ECR イメージを指定
-            // FargateはデフォルトでX86_64のため、arm64ホスト(Apple Silicon等)で
-            // ビルドしても"exec format error"にならないようamd64を明示的に指定する
-            image: ecs.ContainerImage.fromAsset('../app', {
-              platform: Platform.LINUX_AMD64,
-            }),
+            image: ecs.ContainerImage.fromAsset('../app'),
             containerPort: 8080,
             environment: {
               SPRING_PROFILES_ACTIVE: 'aws',
@@ -75,6 +92,10 @@ export class AppStack extends cdk.Stack {
               DB_USERNAME: ecs.Secret.fromSecretsManager(dbSecret, 'username'),
               DB_PASSWORD: ecs.Secret.fromSecretsManager(dbSecret, 'password'),
             },
+            logDriver: ecs.LogDrivers.awsLogs({
+              streamPrefix: 'web',
+              logGroup: webLogGroup,
+            }),
           },
           healthCheckGracePeriod: cdk.Duration.seconds(120),
         },
