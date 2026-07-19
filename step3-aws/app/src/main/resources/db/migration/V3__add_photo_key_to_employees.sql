@@ -1,0 +1,1 @@
+ALTER TABLE employees ADD COLUMN photo_key VARCHAR(255) NULL AFTER status;

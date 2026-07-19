@@ -1,0 +1,24 @@
+# AWS 環境用設定
+# ECS タスク定義で Secrets Manager から環境変数として注入される
+spring:
+  datasource:
+    url: jdbc:mysql://${DB_HOST}:${DB_PORT}/${DB_NAME}?useSSL=true&characterEncoding=UTF-8&serverTimezone=Asia/Tokyo
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+
+  session:
+    store-type: redis
+    redis:
+      namespace: employee:session
+
+app:
+  storage:
+    type: s3
+    s3-bucket: ${S3_BUCKET_NAME}
+    s3-region: ${AWS_REGION:ap-northeast-1}

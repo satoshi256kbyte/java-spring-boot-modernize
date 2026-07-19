@@ -1,0 +1,13 @@
+node_modules/
+dist/
+cdk.out*/
+*.tsbuildinfo
+cdk.context.json
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store

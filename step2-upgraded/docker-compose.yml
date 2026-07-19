@@ -1,0 +1,46 @@
+version: '3.8'
+
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/employee_db?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=UTF-8&serverTimezone=Asia/Tokyo
+      SPRING_DATASOURCE_USERNAME: app_user
+      SPRING_DATASOURCE_PASSWORD: app_password
+    volumes:
+      - photo-data:/data/employee-photos
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    # 本来のターゲットは MySQL 5.7（本アプリの想定DBバージョン）。
+    # ただし mysql:5.7 は arm64（Apple Silicon 等）イメージが提供されておらず、
+    # amd64 エミュレーション経由での起動はクラッシュすることを確認済み。
+    # - arm64 環境の人: 動かないので、下の mysql:8.0 に切り替えてください
+    #   （V4マイグレーションで status カラムを ENUM から VARCHAR に変更済みのため、
+    #    5.7/8.0 どちらでも同じように動作することを確認済みです）
+    # - amd64 環境の人: そのまま mysql:5.7 を使ってください
+    # image: mysql:5.7
+    image: mysql:8.0
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_DATABASE: employee_db
+      MYSQL_USER: app_user
+      MYSQL_PASSWORD: app_password
+    volumes:
+      - db-data:/var/lib/mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  db-data:
+  photo-data:

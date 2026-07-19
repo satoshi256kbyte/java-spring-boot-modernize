@@ -1,0 +1,81 @@
+codeRepositoryPath: ./step1-legacy
+transformationName: AWS/spring-boot-version-upgrade
+buildCommand: mvn clean install
+validationCommands: |
+  mvn checkstyle:check
+  mvn verify
+additionalPlanContext: |
+  ## 目的
+
+  社員管理システム（Spring Boot 2.7 + Java 11）を、Spring Boot 4.1.x + Java 25 LTS の
+  構成へアップグレードしてください。出力先は ./step2-upgraded です。
+
+  ## As-Is（現状の構成）
+
+  - フレームワーク: Spring Boot 2.7.18
+  - Java: 11
+  - 名前空間: javax.*（javax.persistence, javax.validation, javax.servlet）
+  - セキュリティ: WebSecurityConfigurerAdapter を継承したクラス方式（旧DSL）。
+    antMatchers() / authorizeRequests() / and() チェーンを使用
+  - JSON: Jackson 2系（com.fasterxml.jackson.databind.ObjectMapper）
+  - MySQL接続: mysql:mysql-connector-java
+  - Thymeleaf のSecurity連携タグライブラリ: thymeleaf-extras-springsecurity5
+  - Hibernate Dialect: MySQL57Dialect（MySQL 5.7向け）
+
+  ## To-Be（目標の構成）
+
+  - フレームワーク: Spring Boot 4.1.x
+  - Java: 25（LTS）
+  - 名前空間: jakarta.* へ完全移行
+  - セキュリティ: SecurityFilterChain を返す @Bean メソッド方式（ラムダDSL）。
+    requestMatchers() / authorizeHttpRequests() を使用
+  - JSON: Jackson 3系（tools.jackson.databind.ObjectMapper）。
+    ただし @JsonIgnore 等のアノテーションのインポート（com.fasterxml.jackson.annotation.*）は
+    Jackson 3でも変更されていないため、そのまま維持してください
+  - MySQL接続: com.mysql:mysql-connector-j
+  - Thymeleaf のSecurity連携タグライブラリ: thymeleaf-extras-springsecurity6
+  - Hibernate Dialect: MySQLDialect（Hibernate 7が自動選択するため明示指定は不要）
+
+  ## 実施してほしい変更（優先度順）
+
+  1. pom.xml の spring-boot-starter-parent のバージョンを 4.1.x に更新し、
+     java.version プロパティを 25 に変更する
+  2. ソースコード全体で javax.* パッケージを jakarta.* に置換する
+     （persistence, validation, servlet の各名前空間）
+  3. WebSecurityConfigurerAdapter を継承するクラスを廃止し、
+     SecurityFilterChain を返す @Bean メソッドへ書き換える
+  4. antMatchers() を requestMatchers() に、authorizeRequests() を
+     authorizeHttpRequests() に置換し、and() チェーンをラムダDSLへ書き換える
+  5. Jackson の ObjectMapper 利用箇所（本体コードおよびテストコード）の import を
+     tools.jackson.databind.ObjectMapper に更新する
+     （アノテーションの import は変更しない）
+  6. MySQL Connectorの依存関係を mysql:mysql-connector-java から
+     com.mysql:mysql-connector-j へ切り替える
+  7. thymeleaf-extras-springsecurity5 の依存関係を thymeleaf-extras-springsecurity6 へ
+     切り替え、Thymeleafテンプレート内のnamespace宣言も合わせて更新する
+  8. Flyway の依存関係を、flyway-core の直接依存のままにせず
+     spring-boot-starter-flyway 経由に切り替える。
+     Spring Boot 4.1では flyway-core を直接依存させるだけではFlyway自体が起動せず、
+     アプリ起動時にテーブルが1つも作成されない（Schema validation: missing table
+     エラーになる）ため、これは必須の変更です
+  9. Dockerfile のビルドステージ・実行ステージのベースイメージを、pom.xmlの
+     java.version（25）に合わせて更新する
+     （maven:3.9-eclipse-temurin-25 / eclipse-temurin:25-jre）。
+     pom.xmlだけJava 25にしてDockerfileをJava 11のまま放置すると、
+     コンテナビルド時に「release version 25 not supported」で失敗します
+
+  ## 変更してはいけないもの
+
+  - 社員CRUD・部署フィルタ・勤続年数計算バッチなどの業務ロジックの挙動
+  - Flyway マイグレーションファイル（src/main/resources/db/migration 配下）の内容
+  - REST API（/api/employees, /api/departments）のエンドポイント仕様
+    （パス・リクエスト/レスポンス形式）
+
+  ## 検証について
+
+  - buildCommand・validationCommands（mvn checkstyle:check, mvn verify）を
+    実際に実行し、全て成功する状態まで修正を繰り返してから完了としてください。
+    ビルド・テストを一度も実行せずに「完了」と報告することは禁止します
+  - checkstyle違反を消すためだけに、使っていないimport文を追加したまま
+    残す、あるいはテストコードを無効化・削除・skipすることで検証を
+    通すことは禁止します。原因そのものを修正してください

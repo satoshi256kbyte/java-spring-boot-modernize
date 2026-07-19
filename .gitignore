@@ -1,0 +1,24 @@
+.claude
+.kiro
+step2-upgraded-*
+
+# OS
+.DS_Store
+
+# Java / Maven
+target/
+*.class
+
+# Node.js / CDK
+node_modules/
+dist/
+cdk.out/
+*.tsbuildinfo
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
