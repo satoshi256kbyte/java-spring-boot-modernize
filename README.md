@@ -1,4 +1,4 @@
-# 社員管理システム モダナイズサンプル
+# Java Spring Boot モダナイズサンプル
 
 Spring Boot / Java の EOL（サポート終了）フレームワークで稼働するレガシーな
 社員管理システムを、AWS Transform custom によるバージョンアップグレードと
