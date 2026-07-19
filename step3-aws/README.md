@@ -44,6 +44,14 @@ EmployeeManagement-App（ECS Fargate, ALB, S3）
   既に組み込み済みです（`infra/lib/network-stack.ts`）。ALBのインバウンド・
   NAT経由のアウトバウンドの両方を通すため`allow-bidirectional`を指定しています。
   この除外がないと、ALBやECSタスクのイメージ取得・CloudWatch到達がタイムアウトします。
+- **動作確認はMac（Apple Silicon）で執筆・デプロイした場合のみ行っています。**
+  `AppStack`の`ecs.ContainerImage.fromAsset('../app')`は`cdk deploy`実行マシン上で
+  Dockerイメージをネイティブビルドするため、Fargateタスクの`runtimePlatform`を
+  ARM64（Graviton）に合わせています。Aurora・ElastiCacheのインスタンスタイプも
+  同様にGraviton系（`db.t4g.medium`/`cache.t4g.micro`）に揃えています。
+  x86_64マシン（Intel Mac・多くのCIランナー等）からビルド・デプロイする場合は、
+  `runtimePlatform`のアーキテクチャ指定とDB/キャッシュのインスタンスタイプを
+  x86_64系に読み替える必要があります。
 
 ## デプロイ手順
 
@@ -139,6 +147,8 @@ S3バケットは`autoDeleteObjects: true`・`removalPolicy: DESTROY`が設定�
 | `cdk deploy`が循環依存エラーになる | 本リポジトリでは`DataStack`と`AppStack`間のセキュリティグループ参照をCIDRベースのIngressルールに変更済み（`infra/lib/data-stack.ts`）。カスタマイズ時にSG同士を直接参照させると再発する可能性あり |
 | ログイン後に画面が表示されない | `SPRING_PROFILES_ACTIVE=aws`が正しくECSタスクに渡っているか、Secrets ManagerのDB認証情報が正しく注入されているか確認 |
 | `Cannot find version X.XX.X for aurora-mysql`でデプロイが失敗する | AWS側でAurora MySQLのマイナーバージョンが順次廃止されるため発生。`aws rds describe-db-engine-versions --engine aurora-mysql`で現在利用可能なバージョンを確認し、`infra/lib/data-stack.ts`の`AuroraMysqlEngineVersion`を更新する（詳細は[`infra/README.md`](./infra/README.md)） |
+| ECSタスクが`exec format error`で起動に失敗し、Circuit Breakerが発動する | コンテナイメージとFargateタスクの`runtimePlatform`のCPUアーキテクチャが不一致。本リポジトリはARM64ホストでのビルドを前提にARM64で統一済み。x86_64マシンでビルドする場合は`app-stack.ts`の`runtimePlatform`をX86_64に変更するか、Docker側にbuildxを導入してイメージをlinux/amd64にクロスビルドする |
+| `docker build`が`does not provide the specified platform`で失敗する | `--platform`指定によるクロスアーキテクチャビルドに、buildx（BuildKit）を使わない旧来のlegacy builderで対応できないため発生。`docker buildx version`でbuildxが使えるか確認するか、本リポジトリのようにFargate側のアーキテクチャをビルドマシンのネイティブアーキテクチャに合わせる |
 
 ## コード品質（infra/）
 
